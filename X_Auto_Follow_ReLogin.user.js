@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X.com Auto Follow + Auto Re-Login
 // @namespace    http://tampermonkey.net/
-// @version      2.3.2
+// @version      2.3.6
 // @description  Automatically follow users when viewing their posts and auto re-login when forced logout occurs
 // @author       You
 // @match        https://x.com/*
@@ -69,7 +69,9 @@
             ],
             followButton: [
                 'button[data-testid*="follow"]',
-                'button[role="button"]'
+                'button[role="button"]',
+                'button[data-slot="xds-button"]',
+                'button[aria-label]'
             ],
             errorToast: [
                 '[data-testid="toast"]',
@@ -234,7 +236,7 @@
 
                 await this.wait(300);
 
-                Logger.debug('DOMUtils', `Filled input with value: ${value}`);
+                Logger.debug('DOMUtils', 'Input filled');
                 return true;
             } catch (error) {
                 Logger.error('DOMUtils', 'Error filling input:', error);
@@ -631,25 +633,40 @@
         lastProcessedUrl: '',
         isProcessing: false,
 
-        /**
-         * Find follow button
-         */
-        async findFollowButton() {
+        getTargetUsername(url = window.location.href) {
+            const match = new URL(url).pathname.match(/^\/([a-zA-Z0-9_]+)\/status\/\d+(?:\/|$)/);
+            return match ? match[1].toLowerCase() : null;
+        },
+
+        getTargetButtons(url = window.location.href) {
+            if (window.location.href !== url) return [];
+            const username = this.getTargetUsername(url);
+            if (!username) return [];
+            return Array.from(document.querySelectorAll(CONFIG.SELECTORS.followButton.join(',')))
+                .filter(button => {
+                    const label = (button.getAttribute('aria-label') || '').trim().toLowerCase();
+                    return [
+                        `@${username}さんをフォロー`,
+                        `@${username}さんのフォローを解除`,
+                        `follow @${username}`,
+                        `unfollow @${username}`
+                    ].includes(label);
+                });
+        },
+
+        async findFollowButton(url = window.location.href) {
             return await DOMUtils.withRetry(
                 () => {
-                    const buttons = document.querySelectorAll('button[data-testid*="follow"], button[role="button"]');
-
-                    for (const button of buttons) {
-                        const buttonText = button.textContent.trim();
-
-                        if (CONFIG.TEXT.follow.includes(buttonText)) {
-                            if (!CONFIG.TEXT.following.some(text => buttonText.includes(text))) {
-                                return button;
-                            }
-                        }
-                    }
-
-                    return null;
+                    if (window.location.href !== url || this.isAlreadyFollowing(url)) return null;
+                    const username = this.getTargetUsername(url);
+                    const candidates = this.getTargetButtons(url).filter(button => {
+                        const label = (button.getAttribute('aria-label') || '').trim().toLowerCase();
+                        return !button.closest('aside, [role="complementary"]') &&
+                            !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
+                            button.getClientRects().length > 0 &&
+                            (label === `@${username}さんをフォロー` || label === `follow @${username}`);
+                    });
+                    return candidates[0] || null;
                 },
                 CONFIG.FOLLOW.BUTTON_SEARCH_ATTEMPTS,
                 CONFIG.FOLLOW.BUTTON_SEARCH_INTERVAL,
@@ -657,21 +674,12 @@
             );
         },
 
-        /**
-         * Check if already following
-         */
-        isAlreadyFollowing() {
-            const buttons = document.querySelectorAll('button[data-testid*="follow"], button[role="button"]');
-
-            for (const button of buttons) {
-                const buttonText = button.textContent.trim();
-
-                if (CONFIG.TEXT.following.some(text => buttonText === text || buttonText.includes(text))) {
-                    return true;
-                }
-            }
-
-            return false;
+        isAlreadyFollowing(url = window.location.href) {
+            const username = this.getTargetUsername(url);
+            return this.getTargetButtons(url).some(button => {
+                const label = (button.getAttribute('aria-label') || '').trim().toLowerCase();
+                return label === `@${username}さんのフォローを解除` || label === `unfollow @${username}`;
+            });
         },
 
         /**
@@ -706,14 +714,14 @@
             Logger.info('AutoFollow', 'Post detail page detected:', currentUrl);
 
             try {
-                if (this.isAlreadyFollowing()) {
+                if (this.isAlreadyFollowing(currentUrl)) {
                     Logger.info('AutoFollow', 'Already following this account, no action needed');
                     return;
                 }
 
-                const followButton = await this.findFollowButton();
+                const followButton = await this.findFollowButton(currentUrl);
 
-                if (!followButton) {
+                if (!followButton || window.location.href !== currentUrl || this.isAlreadyFollowing(currentUrl)) {
                     Logger.warn('AutoFollow', 'Follow button not found');
                     return;
                 }
@@ -729,16 +737,17 @@
 
                 await DOMUtils.wait(CONFIG.FOLLOW.RECHECK_DELAY);
 
+                if (window.location.href !== currentUrl) return;
                 Logger.info('AutoFollow', 'Rechecking follow status...');
 
-                if (this.isAlreadyFollowing()) {
+                if (this.isAlreadyFollowing(currentUrl)) {
                     Logger.info('AutoFollow', '✓ Successfully followed user');
                     return;
                 }
 
-                const retryButton = await this.findFollowButton();
+                const retryButton = await this.findFollowButton(currentUrl);
 
-                if (retryButton) {
+                if (retryButton && window.location.href === currentUrl && !this.isAlreadyFollowing(currentUrl)) {
                     Logger.info('AutoFollow', 'Still not following, attempting retry...');
 
                     if (await DOMUtils.clickElement(retryButton, 'Follow button (retry)')) {
@@ -746,14 +755,14 @@
 
                         await DOMUtils.wait(CONFIG.FOLLOW.RECHECK_DELAY);
 
-                        if (this.isAlreadyFollowing()) {
+                        if (this.isAlreadyFollowing(currentUrl)) {
                             Logger.info('AutoFollow', '✓ Successfully followed user on retry');
                         } else {
                             Logger.warn('AutoFollow', '⚠ Follow may have failed after retry');
                         }
                     }
                 } else {
-                    Logger.info('AutoFollow', '✓ Follow button no longer visible (likely followed successfully)');
+                    Logger.info('AutoFollow', 'Follow state not confirmed; no further click');
                 }
             } catch (error) {
                 Logger.error('AutoFollow', 'Error during auto-follow:', error);
@@ -1344,7 +1353,7 @@
         async init() {
             Logger.info('Orchestrator', '='.repeat(60));
             Logger.info('Orchestrator', 'X.com Auto-Follow + Auto Re-Login Script Initialized');
-            Logger.info('Orchestrator', 'Version: 2.3');
+            Logger.info('Orchestrator', 'Version: 2.3.6');
             Logger.info('Orchestrator', `Auto-Follow: ${CONFIG.FLAGS.ENABLE_AUTO_FOLLOW ? 'ENABLED' : 'DISABLED'}`);
             Logger.info('Orchestrator', `Auto-Login: ${CONFIG.FLAGS.ENABLE_AUTO_LOGIN ? 'ENABLED' : 'DISABLED'}`);
             Logger.info('Orchestrator', `Dry Run: ${CONFIG.FLAGS.DRY_RUN ? 'ENABLED' : 'DISABLED'}`);
@@ -1402,7 +1411,7 @@
 
         console.log('✅ 認証情報を保存しました');
         console.log('Username:', username);
-        console.log('Password:', '***' + password.slice(-4));
+        console.log('Password: (set)');
         console.log('Email Domain:', domain);
         console.log('ページをリロードしてください');
     };
@@ -1432,10 +1441,10 @@
         const emailDomain = GM_getValue(CONFIG.LOGIN.EMAIL_DOMAIN_STORAGE_KEY, '');
 
         console.log('Username:', username || '(未設定)');
-        console.log('Password:', password ? '***' + password.slice(-4) : '(未設定)');
+        console.log('Password:', password ? '(設定済み)' : '(未設定)');
         console.log('Email Domain:', emailDomain || '(未設定)');
 
-        return { username, password, emailDomain };
+        return { username, passwordSet: Boolean(password), emailDomain };
     };
 
     unsafeWindow.clearXCredentials = function () {

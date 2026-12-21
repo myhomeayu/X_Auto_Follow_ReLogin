@@ -644,7 +644,7 @@
             if (!username) return [];
             return Array.from(document.querySelectorAll(CONFIG.SELECTORS.followButton.join(',')))
                 .filter(button => {
-                    const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー
+                    const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー解除|フォローを解除|フォロー中)\s+@/, 'unfollow @');
                     return [
                         `@${username}さんをフォロー`,
                         `@${username}さんのフォローを解除`,
@@ -660,7 +660,7 @@
                     if (window.location.href !== url || this.isAlreadyFollowing(url)) return null;
                     const username = this.getTargetUsername(url);
                     const candidates = this.getTargetButtons(url).filter(button => {
-                        const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー
+                        const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー解除|フォローを解除|フォロー中)\s+@/, 'unfollow @');
                         return !button.closest('aside, [role="complementary"]') &&
                             !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
                             button.getClientRects().length > 0 &&
@@ -677,7 +677,7 @@
         isAlreadyFollowing(url = window.location.href) {
             const username = this.getTargetUsername(url);
             return this.getTargetButtons(url).some(button => {
-                const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー
+                const label = (button.getAttribute('aria-label') || '').trim().toLowerCase().replace(/^フォロー\s+@/, 'follow @').replace(/^(?:フォロー解除|フォローを解除|フォロー中)\s+@/, 'unfollow @');
                 return label === `@${username}さんのフォローを解除` || label === `unfollow @${username}`;
             });
         },

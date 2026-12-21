@@ -1353,7 +1353,7 @@
         async init() {
             Logger.info('Orchestrator', '='.repeat(60));
             Logger.info('Orchestrator', 'X.com Auto-Follow + Auto Re-Login Script Initialized');
-            Logger.info('Orchestrator', 'Version: 2.3.6');
+            Logger.info('Orchestrator', 'Version: 2.3.7');
             Logger.info('Orchestrator', `Auto-Follow: ${CONFIG.FLAGS.ENABLE_AUTO_FOLLOW ? 'ENABLED' : 'DISABLED'}`);
             Logger.info('Orchestrator', `Auto-Login: ${CONFIG.FLAGS.ENABLE_AUTO_LOGIN ? 'ENABLED' : 'DISABLED'}`);
             Logger.info('Orchestrator', `Dry Run: ${CONFIG.FLAGS.DRY_RUN ? 'ENABLED' : 'DISABLED'}`);
